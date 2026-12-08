@@ -6,6 +6,10 @@ Your books live in a folder you own. BookHeaven reads them, can turn them into
 audiobooks (on your phone, on your own server, or through a TTS provider you
 choose), and plays them back with read-along text. No account, no cloud lock-in.
 
+> **Made with AI:** this project was built with the help of AI (Claude, by
+> Anthropic), directed and tested by its author. Expect rough edges, review the
+> code before relying on it, and please report anything that looks wrong.
+
 > **Status:** the Android app is the main, working product. The **web version is
 > not finished** (see [Web version](#web-version-work-in-progress)). Contributions
 > and forks are very welcome; see [Contributing](#contributing).
@@ -64,6 +68,12 @@ Build and try it locally:
 Anyone is free to pick this up, finish it, or take it in a different direction.
 See [`docs/UPGRADE-NOTES.md`](docs/UPGRADE-NOTES.md) for how it is put together
 and what still needs checking.
+
+## Download
+
+Prebuilt Android APKs are on the [Releases](../../releases) page. For almost
+every phone, download `app-arm64-v8a-release.apk`, open it on the phone and
+allow "Install unknown apps" when asked.
 
 ## Build the APK (Windows)
 
