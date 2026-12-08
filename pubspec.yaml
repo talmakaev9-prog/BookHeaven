@@ -1,0 +1,62 @@
+name: bookheaven
+description: Local-first ebook reader, web-novel downloader and audiobook maker.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.38.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # storage + data
+  sqlite3: ^3.0.0
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  crypto: ^3.0.5
+  cryptography: ^2.7.0
+  archive: ^4.0.7
+  xml: '>=6.5.0 <8.0.0'
+  html: ^0.15.5
+
+  # network
+  dio: ^5.7.0
+
+  # browser build only (lib/main_web.dart): IndexedDB, file picker, iframe
+  web: ^1.1.0
+
+  # reading
+  flutter_inappwebview: ^6.1.5
+  pdfrx: ^3.2.0
+
+  # audio
+  just_audio: ^0.10.4
+  audio_service: ^0.18.17
+
+  # on-device TTS (Pocket TTS, Kokoro multi-lang)
+  sherpa_onnx: ^2.0.3
+  # the phone's own voices (Android TextToSpeech / iOS AVSpeechSynthesizer), offline fallback
+  flutter_tts: ^4.2.5
+
+  # API keys on iOS (Keychain); Android keeps using NativeBridge's Keystore store
+  flutter_secure_storage: ^9.2.4
+
+  # scheduled update checks
+  workmanager: ^0.10.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/reader/
+    - assets/foliate-js/
+    - assets/foliate-js/vendor/
+    - assets/web/
+
+# flutter_inappwebview_android 1.1.3 does not build with Android Gradle
+# Plugin 9 (it asks for proguard-android.txt). tool\patch_inappwebview.ps1
+# puts a fixed copy here. Remove this once a fixed stable version ships.
+dependency_overrides:
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android

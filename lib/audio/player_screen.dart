@@ -1,0 +1,474 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../app_state.dart';
+import '../core/models.dart';
+import '../reader/reader_screen.dart';
+import 'audio_library.dart';
+import 'player_service.dart';
+
+String fmtMs(int ms) {
+  final s = ms ~/ 1000;
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+  String two(int x) => x.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
+}
+
+class PlayerScreen extends StatefulWidget {
+  const PlayerScreen({super.key, this.audiobook});
+  final Audiobook? audiobook;
+
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  AppServices get app => AppServices.I;
+  PlayerService get ps => app.player;
+  ColorScheme? _scheme;
+  String? _schemeFor;
+  bool _readAlong = false;
+  double? _drag;
+
+  Future<void> _loadScheme(String? cover) async {
+    if (cover == null || cover == _schemeFor) return;
+    _schemeFor = cover;
+    try {
+      final s = await ColorScheme.fromImageProvider(
+        provider: FileImage(File(cover)),
+        brightness: Theme.of(context).brightness,
+      );
+      if (mounted) setState(() => _scheme = s);
+    } catch (_) {}
+  }
+
+  void _chapters(NowPlaying np) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.7,
+        child: ListView.builder(
+          itemCount: np.chapters.length,
+          itemBuilder: (c, i) {
+            final ch = np.chapters[i];
+            final current = i == ps.chapterIndex.value;
+            return ListTile(
+              selected: current,
+              leading: Text('${i + 1}'),
+              title: Text(ch.title),
+              trailing: ch.durationMs > 0 ? Text(fmtMs(ch.durationMs)) : null,
+              onTap: () {
+                Navigator.pop(ctx);
+                ps.goToChapter(i);
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _speed() {
+    const speeds = [0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final s in speeds)
+              ChoiceChip(
+                label: Text('${s}×'),
+                selected: (ps.player.speed - s).abs() < 0.01,
+                onSelected: (_) {
+                  ps.setSpeed(s);
+                  Navigator.pop(ctx);
+                },
+              ),
+            const SizedBox(width: double.infinity, height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _sleep() {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final m in [5, 10, 15, 30, 45, 60, 90])
+            ListTile(
+              title: Text('$m minutes'),
+              onTap: () {
+                ps.setSleepTimer(Duration(minutes: m));
+                Navigator.pop(ctx);
+              },
+            ),
+          ListTile(
+            title: const Text('End of chapter'),
+            onTap: () {
+              ps.setSleepTimer(null, endOfChapter: true);
+              Navigator.pop(ctx);
+            },
+          ),
+          ListTile(
+            title: const Text('Off'),
+            onTap: () {
+              ps.setSleepTimer(null);
+              Navigator.pop(ctx);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  void _bookmark(NowPlaying np) {
+    final bookId = np.bookId;
+    if (bookId == null) return;
+    HapticFeedback.mediumImpact();
+    final ms = ps.absolutePositionMs;
+    final ch = ps.chapterIndex.value;
+    app.library.addAnnotation(
+      bookId,
+      'audio',
+      Locator(
+        bookId: bookId,
+        format: 'audio',
+        chapterIndex: ch,
+        chapterTitle: ch < np.chapters.length ? np.chapters[ch].title : null,
+        audioMs: ms,
+        totalProgression: np.audiobook.durationMs > 0 ? ms / np.audiobook.durationMs : 0,
+      ),
+      text: fmtMs(ms),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bookmark at ${fmtMs(ms)}')));
+  }
+
+  void _bookmarks(NowPlaying np) {
+    final bookId = np.bookId;
+    if (bookId == null) return;
+    final list = app.library.annotations(bookId, kind: 'audio');
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => list.isEmpty
+          ? const SizedBox(height: 160, child: Center(child: Text('No audio bookmarks yet.')))
+          : ListView(children: [
+              for (final a in list)
+                ListTile(
+                  leading: const Icon(Icons.bookmark),
+                  title: Text(a.locator.chapterTitle ?? 'Bookmark'),
+                  subtitle: Text(a.note?.isNotEmpty == true ? a.note! : (a.text ?? '')),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () {
+                      app.library.deleteAnnotation(a.id);
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    ps.seekAbsolute(a.locator.audioMs ?? 0);
+                  },
+                ),
+            ]),
+    );
+  }
+
+  Future<void> _openReader(NowPlaying np) async {
+    final b = np.bookId == null ? null : app.library.bookById(np.bookId!);
+    if (b == null || b.isAudio) return;
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReaderScreen(book: b)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<NowPlaying?>(
+      valueListenable: ps.nowPlaying,
+      builder: (context, np, _) {
+        if (np == null) {
+          return Scaffold(appBar: AppBar(), body: const Center(child: Text('Nothing is playing.')));
+        }
+        _loadScheme(np.coverPath);
+        final scheme = _scheme ?? Theme.of(context).colorScheme;
+        final book = np.bookId == null ? null : app.library.bookById(np.bookId!);
+        final canRead = book != null && !book.isAudio;
+        final hasTiming = np.audiobook.generated && app.audio.timing(np.audiobook).isNotEmpty;
+        return Theme(
+          data: Theme.of(context).copyWith(colorScheme: scheme),
+          child: Scaffold(
+            backgroundColor: Color.alphaBlend(scheme.primary.withValues(alpha: 0.10), scheme.surface),
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              leading: IconButton(icon: const Icon(Icons.keyboard_arrow_down), tooltip: 'Close', onPressed: () => Navigator.pop(context)),
+              actions: [
+                if (hasTiming)
+                  IconButton(
+                    tooltip: 'Read-along text',
+                    isSelected: _readAlong,
+                    icon: const Icon(Icons.subject),
+                    onPressed: () => setState(() => _readAlong = !_readAlong),
+                  ),
+                if (canRead) IconButton(tooltip: 'Read at this spot', icon: const Icon(Icons.menu_book), onPressed: () => _openReader(np)),
+                IconButton(tooltip: 'Bookmarks', icon: const Icon(Icons.bookmarks_outlined), onPressed: () => _bookmarks(np)),
+              ],
+            ),
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: _readAlong && hasTiming
+                          ? _ReadAlong(audiobook: np.audiobook)
+                          : Center(
+                              child: Hero(
+                                tag: 'cover-${np.bookId}',
+                                child: AspectRatio(
+                                  aspectRatio: 2 / 3,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: np.coverPath != null
+                                        ? Image.file(File(np.coverPath!), fit: BoxFit.cover)
+                                        : Container(color: scheme.primaryContainer, child: const Icon(Icons.headphones, size: 96)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(np.title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center, maxLines: 2),
+                    ValueListenableBuilder<int>(
+                      valueListenable: ps.chapterIndex,
+                      builder: (c, idx, _) => TextButton(
+                        onPressed: () => _chapters(np),
+                        child: Text(
+                          idx < np.chapters.length ? np.chapters[idx].title : np.author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    _scrubber(np),
+                    _transport(np),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        StreamBuilder<double>(
+                          stream: ps.player.speedStream,
+                          builder: (c, s) => ActionChip(
+                            avatar: const Icon(Icons.speed, size: 18),
+                            label: Text('${(s.data ?? 1.0).toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')}×'),
+                            onPressed: _speed,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<DateTime?>(
+                          valueListenable: ps.sleepAt,
+                          builder: (c, at, _) => ValueListenableBuilder<bool>(
+                            valueListenable: ps.sleepEndOfChapter,
+                            builder: (c, eoc, _) => ActionChip(
+                              avatar: const Icon(Icons.bedtime_outlined, size: 18),
+                              label: Text(eoc
+                                  ? 'End of chapter'
+                                  : at == null
+                                      ? 'Sleep'
+                                      : '${at.difference(DateTime.now()).inMinutes + 1} min'),
+                              onPressed: _sleep,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ActionChip(
+                          avatar: const Icon(Icons.bookmark_add_outlined, size: 18),
+                          label: const Text('Mark'),
+                          onPressed: () => _bookmark(np),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _scrubber(NowPlaying np) {
+    return StreamBuilder<Duration>(
+      stream: ps.player.positionStream,
+      builder: (c, snap) {
+        // Scrub within the current chapter, which is easier on long books.
+        final idx = ps.chapterIndex.value;
+        final abs = ps.absolutePositionMs;
+        int start = 0, length = np.audiobook.durationMs;
+        if (np.chapters.isNotEmpty && idx < np.chapters.length) {
+          if (np.multiFile) {
+            start = abs - ps.player.position.inMilliseconds;
+            length = ps.player.duration?.inMilliseconds ?? np.chapters[idx].durationMs;
+          } else {
+            start = np.chapters[idx].startMs;
+            length = np.chapters[idx].durationMs;
+          }
+        }
+        if (length <= 0) length = ps.player.duration?.inMilliseconds ?? 1;
+        final within = (abs - start).clamp(0, length).toDouble();
+        final v = _drag ?? within;
+        return Column(children: [
+          Slider(
+            value: v.clamp(0.0, length.toDouble()).toDouble(),
+            max: length.toDouble() <= 0 ? 1 : length.toDouble(),
+            onChanged: (x) => setState(() => _drag = x),
+            onChangeEnd: (x) {
+              setState(() => _drag = null);
+              ps.seekAbsolute(start + x.round());
+            },
+            semanticFormatterCallback: (x) => fmtMs(x.round()),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              Text(fmtMs(v.round())),
+              const Spacer(),
+              Text('-${fmtMs((length - v).round())}'),
+            ]),
+          ),
+        ]);
+      },
+    );
+  }
+
+  Widget _transport(NowPlaying np) {
+    final back = app.settings.get<int>('skipBackSec');
+    final fwd = app.settings.get<int>('skipForwardSec');
+    return StreamBuilder<PlayerState>(
+      stream: ps.player.playerStateStream,
+      builder: (c, snap) {
+        final playing = snap.data?.playing ?? false;
+        final loading = snap.data?.processingState == ProcessingState.loading || snap.data?.processingState == ProcessingState.buffering;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            IconButton(
+              iconSize: 32,
+              tooltip: 'Previous chapter',
+              icon: const Icon(Icons.skip_previous),
+              onPressed: () => ps.goToChapter(ps.chapterIndex.value - 1),
+            ),
+            IconButton(iconSize: 36, tooltip: 'Back $back seconds', icon: const Icon(Icons.replay), onPressed: () => ps.skip(-back)),
+            SizedBox(
+              width: 80,
+              height: 80,
+              child: FilledButton(
+                style: FilledButton.styleFrom(shape: const CircleBorder(), padding: EdgeInsets.zero),
+                onPressed: ps.togglePlay,
+                child: loading
+                    ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))
+                    : Icon(playing ? Icons.pause : Icons.play_arrow, size: 44, semanticLabel: playing ? 'Pause' : 'Play'),
+              ),
+            ),
+            IconButton(iconSize: 36, tooltip: 'Forward $fwd seconds', icon: const Icon(Icons.forward_30), onPressed: () => ps.skip(fwd)),
+            IconButton(
+              iconSize: 32,
+              tooltip: 'Next chapter',
+              icon: const Icon(Icons.skip_next),
+              onPressed: () => ps.goToChapter(ps.chapterIndex.value + 1),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Read-along: highlights the sentence (and word, when the server sent word
+/// timings) that is being spoken.
+class _ReadAlong extends StatefulWidget {
+  const _ReadAlong({required this.audiobook});
+  final Audiobook audiobook;
+
+  @override
+  State<_ReadAlong> createState() => _ReadAlongState();
+}
+
+class _ReadAlongState extends State<_ReadAlong> {
+  final _scroll = ScrollController();
+  final Map<int, GlobalKey> _keys = {};
+  int _lastIdx = -1;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppServices.I;
+    final entries = app.audio.timing(widget.audiobook);
+    return StreamBuilder<Duration>(
+      stream: app.player.player.positionStream,
+      builder: (c, _) {
+        final ms = app.player.absolutePositionMs;
+        final cur = app.audio.entryAt(widget.audiobook, ms);
+        final chapter = cur?.chapter ?? 0;
+        final inChapter = <(int, TimingEntry)>[];
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].chapter == chapter) inChapter.add((i, entries[i]));
+        }
+        final curIdx = cur == null ? -1 : entries.indexOf(cur);
+        if (curIdx != _lastIdx) {
+          _lastIdx = curIdx;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final ctx = _keys[curIdx]?.currentContext;
+            if (ctx != null) Scrollable.ensureVisible(ctx, alignment: 0.35, duration: const Duration(milliseconds: 250));
+          });
+        }
+        final theme = Theme.of(context);
+        return ListView(
+          controller: _scroll,
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          children: [
+            for (final (i, e) in inChapter)
+              GestureDetector(
+                key: _keys.putIfAbsent(i, () => GlobalKey()),
+                onTap: () => app.player.seekAbsolute(e.startMs),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: i == curIdx && e.words.isNotEmpty
+                      ? Text.rich(TextSpan(children: [
+                          for (final w in e.words)
+                            TextSpan(
+                              text: '${w.$1} ',
+                              style: TextStyle(
+                                backgroundColor: (ms >= w.$2 + e.startMs - (e.words.first.$2) && ms < w.$3 + e.startMs - (e.words.first.$2))
+                                    ? theme.colorScheme.primaryContainer
+                                    : null,
+                              ),
+                            ),
+                        ]), style: theme.textTheme.titleMedium)
+                      : Text(
+                          e.text,
+                          style: (e.kind == 'title' ? theme.textTheme.titleLarge : theme.textTheme.titleMedium)?.copyWith(
+                            color: i == curIdx ? theme.colorScheme.primary : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                            fontWeight: i == curIdx ? FontWeight.w600 : null,
+                          ),
+                        ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

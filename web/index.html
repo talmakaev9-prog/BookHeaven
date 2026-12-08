@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Read your own PDF, EPUB, MOBI, FB2 and CBZ files in the browser. Files stay on your device.">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="BookHeaven">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>BookHeaven Reader</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    /* Shown until Flutter paints its first frame. */
+    #bh-splash { position: fixed; inset: 0; display: grid; place-items: center; color: #b9b4ac;
+      font: 15px/1.5 system-ui, sans-serif; }
+    #bh-splash img { width: 72px; height: 72px; border-radius: 16px; display: block; margin: 0 auto 16px; }
+  </style>
+</head>
+<body>
+  <div id="bh-splash" aria-live="polite"><div><img src="icons/Icon-192.png" alt="">Opening the reader…</div></div>
+  <noscript>BookHeaven's web reader needs JavaScript.</noscript>
+  <script>
+    // Remove the splash once Flutter has rendered.
+    window.addEventListener('flutter-first-frame', function () {
+      var s = document.getElementById('bh-splash'); if (s) s.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

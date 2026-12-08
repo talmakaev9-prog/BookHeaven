@@ -1,0 +1,8 @@
+# Lints are optional; add `flutter_lints` to dev_dependencies and include it here if you want them.
+analyzer:
+  errors:
+    unused_import: warning
+  exclude:
+    - build/**
+    - android/**
+    - web/**

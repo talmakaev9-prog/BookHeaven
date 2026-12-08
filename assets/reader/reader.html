@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>BookHeaven reader</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden; background: var(--bh-bg, #fff); }
+  foliate-view { display: block; position: absolute; inset: 0; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 15px sans-serif; color: #888; }
+</style>
+<script>
+  // Theme background from ?bg=rrggbb, before anything else draws.
+  try {
+    const bg = new URLSearchParams(location.search).get('bg')
+    if (/^[0-9a-f]{6}$/i.test(bg || '')) document.documentElement.style.setProperty('--bh-bg', '#' + bg)
+  } catch (e) {}
+</script>
+</head>
+<body>
+<div id="status"></div>
+<script type="module" src="reader.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+# Android
+android/.gradle/
+android/local.properties
+android/key.properties
+android/app/*.jks
+android/*.jks
+android/app/debug
+android/app/profile
+android/app/release
+*.keystore
+
+# Extra safety (secrets, local machine files, tool output)
+.env
+.env.*
+*.pem
+*.p12
+*.pfx
+*.log
+android/.kotlin/
+.kotlin/
+local.properties
+key.properties
+google-services.json
+*.apk
+*.aab
+.DS_Store
+Thumbs.db
+Claude outputs/
