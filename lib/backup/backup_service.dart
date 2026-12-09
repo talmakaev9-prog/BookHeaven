@@ -246,9 +246,11 @@ class BackupService {
     onStatus?.call('Restoring files…');
     for (final f in a.files) {
       if (!f.isFile || !f.name.startsWith('files/')) continue;
-      final rel = f.name.substring(6);
-      if (rel.contains('..')) continue;
-      final dest = File(p.join(app.paths.root, rel));
+      // A name like "files//data/..." is absolute, and p.join would drop the
+      // root: keep every entry inside the library.
+      final target = p.normalize(p.join(app.paths.root, f.name.substring(6)));
+      if (!p.isWithin(app.paths.root, target)) continue;
+      final dest = File(target);
       if (!replace && await dest.exists()) continue;
       await dest.parent.create(recursive: true);
       final out = OutputFileStream(dest.path);

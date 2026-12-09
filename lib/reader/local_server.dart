@@ -141,10 +141,19 @@ class LocalServer {
     res.headers.set('Accept-Ranges', 'bytes');
     final range = req.headers.value('range');
     if (range != null) {
-      final m = RegExp(r'bytes=(\d*)-(\d*)').firstMatch(range);
-      if (m != null) {
-        final start = int.tryParse(m.group(1)!) ?? 0;
-        final end = (int.tryParse(m.group(2)!) ?? (len - 1)).clamp(0, len - 1);
+      final m = RegExp(r'^bytes=(\d*)-(\d*)$').firstMatch(range.trim());
+      if (m != null && (m.group(1)!.isNotEmpty || m.group(2)!.isNotEmpty)) {
+        final a = int.tryParse(m.group(1)!);
+        final b = int.tryParse(m.group(2)!);
+        // "bytes=-N" is the last N bytes, not bytes 0..N.
+        final start = m.group(1)!.isEmpty ? (b == null ? len : (b >= len ? 0 : len - b)) : (a ?? len);
+        final end = (m.group(1)!.isEmpty || b == null) ? len - 1 : (b < len - 1 ? b : len - 1);
+        if (start >= len || start > end) {
+          res.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+          res.headers.set('Content-Range', 'bytes */$len');
+          await res.close();
+          return;
+        }
         res.statusCode = HttpStatus.partialContent;
         res.headers.set('Content-Range', 'bytes $start-$end/$len');
         res.contentLength = end - start + 1;
